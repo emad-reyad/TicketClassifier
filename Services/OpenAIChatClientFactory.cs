@@ -29,7 +29,10 @@ public static class OpenAIChatClientFactory
     }
     public static IEmbeddingGenerator<string, Embedding<float>> CreateFromEmbeddings()
     {
-        var googleClient = new Google.GenAI.Client(apiKey: Environment.GetEnvironmentVariable(GeminiApiKeyEnvironmentVariable));
+        var apiKey = Environment.GetEnvironmentVariable(GeminiApiKeyEnvironmentVariable);
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException("RAG embeddings require GEMINI_API_KEY, even when chat uses OpenAI.");
+        var googleClient = new Google.GenAI.Client(apiKey: apiKey);
         return googleClient.AsIEmbeddingGenerator("gemini-embedding-001");
     }
 

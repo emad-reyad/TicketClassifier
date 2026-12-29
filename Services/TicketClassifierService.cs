@@ -39,13 +39,16 @@ public sealed class TicketClassifierService(IChatClient chat)
         var response = await chat.GetResponseAsync<TicketClassification>(messages, options, cancellationToken: ct);
         var result = response.Result;
 
-        if (result.Confidence is < 0 or > 1)
+        if (!double.IsFinite(result.Confidence) || result.Confidence is < 0 or > 1)
             throw new InvalidOperationException($"Confidence out of range: {result.Confidence}");
+        if (!Enum.IsDefined(result.Category) || !Enum.IsDefined(result.Priority))
+            throw new InvalidOperationException("Invalid category or priority.");
+
         if (string.IsNullOrWhiteSpace(result.Summary))
             throw new InvalidOperationException("Empty summary.");
         if (result.Confidence < ConfidenceThreshold)
             throw new InvalidOperationException(
-                $"Low confidence ({result.Confidence:F2}) — needs human review.");
+                $"Low confidence ({result.Confidence:F2}) - needs human review.");
 
         return result;
     }

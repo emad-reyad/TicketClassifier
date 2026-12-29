@@ -1,4 +1,5 @@
 using Microsoft.Extensions.AI;
+using TicketClassifier.RAG;
 
 // قاعدة المعرفة: مستندات صغيرة + تحويل كل مستند لمتجه أرقام (embedding)
 // بيمثل معناه. البحث بيقارن معنى السؤال بمعنى كل مستند،
@@ -33,6 +34,9 @@ public sealed class KnowledgeBase(IEmbeddingGenerator<string, Embedding<float>> 
         var vectors = await embeddings.GenerateAsync(
             Documents.Select(d => d.Text).ToList());
 
+        if (vectors.Count != Documents.Length)
+            throw new InvalidOperationException("Embedding count does not match document count.");
+
         _index = Documents
             .Zip(vectors, (doc, v) => (doc, v.Vector))
             .ToList();
@@ -41,27 +45,17 @@ public sealed class KnowledgeBase(IEmbeddingGenerator<string, Embedding<float>> 
     public async Task<List<(Document Doc, double Score)>> SearchAsync(
         string question, int topK = 2)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(question);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(topK);
         await EnsureIndexAsync();
 
         var queryVector = (await embeddings.GenerateAsync([question]))[0].Vector;
 
         return _index!
-            .Select(x => (x.Doc, Score: CosineSimilarity(queryVector.Span, x.Vector.Span)))
+            .Select(x => (x.Doc, Score: VectorMath.CosineSimilarity(queryVector.Span, x.Vector.Span)))
             .OrderByDescending(x => x.Score)
             .Take(topK)
             .ToList();
     }
 
-    // تشابه جيب التمام: رقم من -1 إلى 1، كل ما قرب من 1 كان المعنى أقرب
-    private static double CosineSimilarity(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
-    {
-        double dot = 0, normA = 0, normB = 0;
-        for (var i = 0; i < a.Length; i++)
-        {
-            dot += a[i] * b[i];
-            normA += a[i] * a[i];
-            normB += b[i] * b[i];
-        }
-        return dot / (Math.Sqrt(normA) * Math.Sqrt(normB));
-    }
 }

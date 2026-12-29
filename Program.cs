@@ -1,49 +1,65 @@
-using Microsoft.Extensions.AI;
 using System.Text;
+using Microsoft.Extensions.AI;
 using TicketClassifier.Evaluation;
 using TicketClassifier.Services;
 
 Console.OutputEncoding = Encoding.UTF8;
-
-var chatClient = OpenAIChatClientFactory.CreateFromEnvironment();
-var embeddings = OpenAIChatClientFactory.CreateFromEmbeddings();
-if (chatClient is null)
+var mode = args.FirstOrDefault()?.ToLowerInvariant();
+if (mode is "--help" or "-h")
 {
-    Console.WriteLine("Set an API key for the selected provider:");
-    Console.WriteLine("  OpenAI: set OPENAI_API_KEY (optionally set OPENAI_MODEL).");
-    Console.WriteLine("  Gemini: set AI_PROVIDER=Gemini and GEMINI_API_KEY (optionally set GEMINI_MODEL).");
+    Console.WriteLine("""
+        dotnet run -- --classify "ŸÜÿµ ÿßŸÑÿ™ÿ∞ŸÉÿ±ÿ©"
+        dotnet run -- --eval
+        dotnet run -- --rag "ÿ≥ÿ§ÿßŸÑ ÿπŸÜ ÿßŸÑÿÆÿØŸÖÿ©"
+        dotnet run -- --approve "ÿßŸÇŸÅŸÑ ÿßŸÑÿ™ÿ∞ŸÉÿ±ÿ© 5002"
+        dotnet run -- --demo
+        """);
     return;
 }
-
-
-
-var rag = new RagAssistant(chatClient, embeddings);
-await rag.AskAsync("‰”Ì  «·»«”Ê—œ » «⁄Ì° √⁄„· ≈ÌÂø");
-
- 
-
-//var assistance = new ApprovalAssistant(chatClient);
-//await assistance.AskAsync("«ﬁ›· «· –ﬂ—… —ﬁ„ 5002 ·Ê ”„Õ ");
-
-//var classifier = new TicketClassifierService(chatClient);
-
-//if (args.Length > 0)
-//{
-//    var ticket = string.Join(' ', args);
-//    try
-//    {
-//        var result = await classifier.ClassifyAsync(ticket, CancellationToken.None);
-//        Console.WriteLine($"Category:   {result.Category}");
-//        Console.WriteLine($"Priority:   {result.Priority}");
-//        Console.WriteLine($"Summary:    {result.Summary}");
-//        Console.WriteLine($"Confidence: {result.Confidence:F2}");
-//    }
-//    catch (InvalidOperationException ex)
-//    {
-//        Console.WriteLine($"ESCALATED ·≈‰”«‰: {ex.Message}");
-//    }
-//}
-//else
-//{
-//    await EvalRunner.RunAsync(classifier);
-//}
+if (mode == "--demo")
+{
+    SimilarityDemo.Run();
+    return;
+}
+if (mode is not (null or "--classify" or "--eval" or "--rag" or "--approve"))
+{
+    Console.WriteLine("Unknown command. Run with --help.");
+    return;
+}
+var input = string.Join(" ", args.Skip(1));
+if (mode is "--classify" or "--rag" or "--approve" && string.IsNullOrWhiteSpace(input))
+{
+    Console.WriteLine("Add a message after the command. Run with --help.");
+    return;
+}
+try
+{
+    using var chat = OpenAIChatClientFactory.CreateFromEnvironment();
+    if (chat is null)
+    {
+        Console.WriteLine("Set OPENAI_API_KEY, or AI_PROVIDER=Gemini and GEMINI_API_KEY.");
+        return;
+    }
+    switch (mode)
+    {
+        case "--classify":
+            var result = await new TicketClassifierService(chat).ClassifyAsync(input, CancellationToken.None);
+            Console.WriteLine($"Category: {result.Category}\nPriority: {result.Priority}\nSummary: {result.Summary}\nConfidence: {result.Confidence:F2}");
+            break;
+        case "--rag":
+            using (var embeddings = OpenAIChatClientFactory.CreateFromEmbeddings())
+                await new RagAssistant(chat, embeddings).AskAsync(input);
+            break;
+        case "--approve":
+            using (var invokingChat = new FunctionInvokingChatClient(chat))
+                await new ApprovalAssistant(invokingChat).AskAsync(input);
+            break;
+        default:
+            await EvalRunner.RunAsync(new TicketClassifierService(chat));
+            break;
+    }
+}
+catch (InvalidOperationException ex)
+{
+    Console.WriteLine($"Review required: {ex.Message}");
+}
